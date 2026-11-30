@@ -165,6 +165,42 @@ details.pleg[open]>summary::after{content:'▴'}
 .pinoc{cursor:pointer;text-decoration:underline dotted}
 @media (min-width:1000px){.wrap,.hrow{max-width:960px}}
 
+/* — Estado de cuenta a Groventia Group (hoja imprimible) — */
+#edc{display:none}
+body.con-edc{padding-bottom:0;background:#fff}
+body.con-edc > *:not(#edc){display:none !important}
+body.con-edc #edc{display:block}
+.edc-bar{display:flex;gap:8px;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:5}
+.edc-hoja{max-width:760px;margin:0 auto;padding:28px 22px 40px;color:var(--ink)}
+.edc-top{display:flex;align-items:center;gap:18px;border-bottom:3px solid var(--fresa);padding-bottom:16px}
+.edc-top img{height:74px;width:auto}
+.edc-t{font-family:'Lilita One',sans-serif;font-size:30px;color:var(--fresa-dark);line-height:1}
+.edc-s{font-size:14px;color:var(--muted);margin-top:5px;font-weight:600}
+.edc-datos{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0 6px}
+.edc-datos span,.edc-total span{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.13em;font-weight:800;color:var(--faint)}
+.edc-datos b{display:block;font-size:14px;margin-top:3px}
+.edc-datos em,.edc-total em{display:block;font-style:normal;font-size:11.5px;color:var(--muted);margin-top:2px}
+.edc-hoja h3{font-family:'Lilita One',sans-serif;font-weight:400;font-size:17px;color:var(--fresa-dark);margin:20px 0 8px}
+.edc-hoja table{width:100%;border-collapse:collapse;font-size:13.5px}
+.edc-hoja th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);padding:8px 8px;border-bottom:1.5px solid var(--fresa-dark)}
+.edc-hoja td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.edc-hoja td small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.edc-hoja .r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.edc-hoja tfoot td{font-weight:700;border-bottom:none;background:var(--fresa-soft)}
+.edc-total{display:flex;align-items:center;justify-content:flex-end;gap:14px;margin-top:22px;padding:14px 18px;border:1.5px solid var(--fresa-dark);border-radius:14px}
+.edc-total img{height:64px;width:auto;margin-right:auto}
+.edc-total div{text-align:right}
+.edc-total b{display:block;font-family:'Lilita One',sans-serif;font-weight:400;font-size:30px;color:var(--fresa-dark);line-height:1.1}
+.edc-pie{font-size:11px;color:var(--muted);line-height:1.5;margin-top:16px}
+@media (max-width:520px){.edc-datos{grid-template-columns:1fr}}
+@media print{
+  @page{size:letter;margin:14mm}
+  .edc-bar{display:none !important}
+  .edc-hoja{max-width:none;padding:0}
+  .edc-datos{grid-template-columns:repeat(3,1fr)}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
 /* — Marca Lady Fresa: vino, rosa, Lilita One y DM Sans — */
 :root{--fresa:#A6182E;--fresa-dark:#672626;--fresa-soft:#FDEEF1;--ink:#1A0508;--muted:#6E4A51;--faint:#8F6A71;--cream:#FDF6F7;--line:#F3D9DF;--line2:#EAC6CE;--rosa:#FD9CB3}
 body{font-family:'DM Sans',system-ui,sans-serif}
@@ -1618,7 +1654,22 @@ function resumenMes(){
 /* — DIRECCIÓN: lo que Groventia 1 le vende a Groventia Group en el mes —
    Se calcula con lo que realmente le entró a sus tiendas desde el CEDIS (envíos de pedidos,
    transferencias y correcciones al recibir), valuado con la lista de precios de Ajustes. */
-let VG2 = null, vg2Off = 0, vg2Cargando = false, vg2Abierto = true;
+let VG2 = null, vg2Off = 0, vg2Modo = 'sem', vg2Cargando = false, vg2Abierto = true;
+/* Corte semanal: lunes a domingo en hora de CDMX (UTC-6 fijo), sin importar dónde esté el teléfono */
+const MX_H = 6 * 3600 * 1000;
+function semRango(off){
+  const mx = new Date(Date.now() - MX_H);
+  const dow = (mx.getUTCDay() + 6) % 7;   // lunes = 0
+  const ini = new Date(Date.UTC(mx.getUTCFullYear(), mx.getUTCMonth(), mx.getUTCDate() - dow - 7 * (off||0)) + MX_H);
+  const fin = new Date(ini.getTime() + 7 * 86400000);
+  const f = d => new Date(d.getTime() - MX_H).toLocaleDateString('es-MX', {day:'numeric', month:'short', timeZone:'UTC'});
+  const dom = new Date(fin.getTime() - 86400000);
+  return {ini, fin, etq: `semana del ${f(ini)} al ${f(dom)}`, clave: 'semana-' + new Date(ini.getTime() - MX_H).toISOString().slice(0,10)};
+}
+function vg2Rango(){
+  if (vg2Modo === 'sem') return semRango(vg2Off);
+  const r = mesRango(vg2Off); r.clave = r.ini.getFullYear() + '-' + String(r.ini.getMonth() + 1).padStart(2,'0'); return r;
+}
 const NOTA_VENTA_G2 = /^(Enviado del comisariato|Ajuste al recibir pedido|Deshecho: envío de pedido|Deshecho: ajuste al recibir|Corrección: se des-recibió|Transferencia (de|a) |Deshecho: transferencia)/;
 function esVentaG2(m){
   if (!esG2(m.sucursal) || !NOTA_VENTA_G2.test(m.nota || '')) return false;
@@ -1629,9 +1680,9 @@ function esVentaG2(m){
 async function cargarVentaG2(off){
   if (vg2Cargando || !G2_LOCS.length) return;
   vg2Cargando = true; vg2Off = off || 0;
-  const {ini, fin} = mesRango(vg2Off);
+  const {ini, fin} = vg2Rango();
   const { data, error } = await db.from('lfi_movimientos')
-    .select('created_at,sucursal,insumo_id,delta,nota,por')
+    .select('created_at,sucursal,insumo_id,delta,nota,por,precio_venta')
     .in('sucursal', G2_LOCS)
     .gte('created_at', ini.toISOString()).lt('created_at', fin.toISOString())
     .order('created_at').limit(3000);
@@ -1641,14 +1692,15 @@ async function cargarVentaG2(off){
   if (VG2.some(m => esFresaG2(item(m.insumo_id)))) PFRESA = await cargarPrecioFresa(ini, fin);
   render();
 }
-function ventaG2VerMes(off){ VG2 = null; vg2Abierto = true; cargarVentaG2(off); render(); }
+function ventaG2Ver(modo, off){ vg2Modo = modo; VG2 = null; vg2Abierto = true; cargarVentaG2(off); render(); }
 function ventaG2Agrupada(){
   const g = {};
   (VG2 || []).forEach(m => {
     const i = item(m.insumo_id); if (!i) return;
     const fecha = esFresaG2(i) ? diaMX(m.created_at) : '';   // la fresa va por día: cada día tiene su precio
-    const k = m.sucursal + '|' + m.insumo_id + '|' + fecha;
-    g[k] = g[k] || {i, suc: m.sucursal, cant: 0, fecha};
+    const pv = !esFresaG2(i) && Number(m.precio_venta) > 0 ? Number(m.precio_venta) : null;   // precio sellado al enviar
+    const k = m.sucursal + '|' + m.insumo_id + '|' + fecha + '|' + (pv === null ? '' : pv);
+    g[k] = g[k] || {i, suc: m.sucursal, cant: 0, fecha, pv};
     g[k].cant += Number(m.delta) || 0;
   });
   return Object.values(g).map(x => {
@@ -1663,7 +1715,7 @@ function ventaG2Agrupada(){
       x.importe = Math.round(x.cajas * x.precioCaja * 100) / 100;
       return x;
     }
-    const p = precioG2(x.i);
+    const p = x.pv !== null ? x.pv : precioG2(x.i);
     x.sinLista = p === null;
     x.precio = p === null ? (Number(x.i.costo) || 0) : p;
     x.importe = Math.round(x.cant * x.precio * 100) / 100;
@@ -1682,7 +1734,7 @@ function vVentaG2(){
     if (!vg2Cargando) setTimeout(() => cargarVentaG2(vg2Off), 0);
     return `<div class="bloque" style="margin-top:6px"><div class="bhead"><b>🧾 Venta a Groventia Group</b><span class="mono">leyendo…</span></div></div>`;
   }
-  const {etq} = mesRango(vg2Off);
+  const {etq} = vg2Rango();
   const xs = ventaG2Agrupada();
   const total = xs.reduce((a,x) => a + x.importe, 0);
   const nSin = xs.filter(x => x.sinLista).length;
@@ -1707,21 +1759,26 @@ function vVentaG2(){
   }).join('');
   return `<div class="bloque" style="margin-top:6px">
     ${cabeza}
-    ${cuerpo || '<div class="empty" style="padding:18px">Este mes no se le ha mandado nada a Groventia Group.</div>'}
+    ${cuerpo || '<div class="empty" style="padding:18px">En este periodo no se le ha mandado nada a Groventia Group.</div>'}
     ${xs.length ? `<div class="linea" style="border-top:1px solid var(--line2)"><div class="lx"><div class="nm">Total a facturar</div><div class="mt">más IVA si aplica</div></div><span class="tot">${money(total)}</span></div>` : ''}
     <div class="bfoot">
-      <button class="btn ghost" onclick="ventaG2VerMes(0)"${vg2Off===0?' disabled':''}>Este mes</button>
-      <button class="btn ghost" onclick="ventaG2VerMes(1)"${vg2Off===1?' disabled':''}>Mes anterior</button>
+      <button class="btn ghost" onclick="ventaG2Ver('sem',0)"${vg2Modo==='sem'&&vg2Off===0?' disabled':''}>Esta semana</button>
+      <button class="btn ghost" onclick="ventaG2Ver('sem',1)"${vg2Modo==='sem'&&vg2Off===1?' disabled':''}>Semana pasada</button>
+      <button class="btn ghost" onclick="ventaG2Ver('mes',0)"${vg2Modo==='mes'&&vg2Off===0?' disabled':''}>Este mes</button>
+      <button class="btn ghost" onclick="ventaG2Ver('mes',1)"${vg2Modo==='mes'&&vg2Off===1?' disabled':''}>Mes anterior</button>
+    </div>
+    <div class="bfoot" style="flex-wrap:wrap">
+      <button class="btn" onclick="estadoCuentaG2()"${xs.length?'':' disabled'}>🧾 Estado de cuenta (PDF)</button>
       <button class="btn ghost" onclick="exportarVentaG2()">⬇︎ Exportar</button>
       <button class="btn ghost" onclick="copiar(textoVentaG2())">📋 Copiar</button>
     </div>
     <div class="mt" style="font-size:11px;color:var(--faint);padding:0 14px 12px">
-      Cuenta lo que realmente recibió cada tienda de Groventia Group desde el CEDIS, con sus correcciones. Los precios salen de ⚙️ Ajustes → Precios a Groventia Group. La fresa cortada se cobra por caja de 5 kg como 5.5 kg al precio por kilo de la fresa de ese día.${nSin ? ` ${nSin} producto${nSin!==1?'s':''} sin precio en la lista se calcula${nSin!==1?'n':''} a costo.` : ''}
+      Cuenta lo que realmente recibió cada tienda de Groventia Group desde el CEDIS, con sus correcciones. El corte es semanal, de lunes a domingo. Cada envío se queda con el precio que tenía la lista (⚙️ Ajustes → Precios a Groventia Group) el día que salió, aunque después cambie. La fresa cortada se cobra por caja de 5 kg como 5.5 kg al precio por kilo de la fresa de ese día.${nSin ? ` ${nSin} producto${nSin!==1?'s':''} sin precio en la lista se calcula${nSin!==1?'n':''} a costo.` : ''}
     </div>
   </div>`;
 }
 function textoVentaG2(){
-  const {etq} = mesRango(vg2Off);
+  const {etq} = vg2Rango();
   const xs = ventaG2Agrupada();
   const L = [`🍓 *Lady Fresa* — venta a Groventia Group (${etq})`, ''];
   let suc = '';
@@ -1735,16 +1792,53 @@ function textoVentaG2(){
 }
 function exportarVentaG2(){
   const xs = ventaG2Agrupada();
-  if (!xs.length){ toast('No hay envíos a Groventia Group en ese mes.'); return; }
-  const {ini} = mesRango(vg2Off);
+  if (!xs.length){ toast('No hay envíos a Groventia Group en ese periodo.'); return; }
+  const {clave} = vg2Rango();
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const filas = [['Tienda','Producto','Fecha','Cantidad','Unidad','Precio unitario','Importe','En lista de precios']]
     .concat(xs.map(x => x.fresa
       ? [LOCS[x.suc] ? LOCS[x.suc].short : x.suc, x.i.nombre, x.fecha, x.cajas, 'caja 5 kg', x.precioCaja, x.importe, x.sinPrecioFresa ? 'Falta precio del día' : `5.5 kg a $${x.precioKg}/kg`]
       : [LOCS[x.suc] ? LOCS[x.suc].short : x.suc, x.i.nombre, '', x.cant, x.i.unidad, x.precio, x.importe, x.sinLista ? 'No (a costo)' : 'Sí']));
   filas.push(['','','','','','Total', Math.round(xs.reduce((a,x) => a + x.importe, 0) * 100) / 100, '']);
-  descargar(`venta-groventia-group-${ini.toISOString().slice(0,7)}`, filas.map(f => f.map(q).join(',')).join('\n'));
+  descargar(`venta-groventia-group-${clave}`, filas.map(f => f.map(q).join(',')).join('\n'));
 }
+/* Estado de cuenta para Groventia Group: hoja con la marca, lista para imprimir o guardar como PDF */
+function estadoCuentaG2(){
+  const xs = ventaG2Agrupada();
+  if (!xs.length){ toast('No hay envíos a Groventia Group en ese periodo.'); return; }
+  const {etq} = vg2Rango();
+  const total = xs.reduce((a,x) => a + x.importe, 0);
+  const m2 = n => '$' + (Math.round(n*100)/100).toLocaleString('es-MX', {minimumFractionDigits:2, maximumFractionDigits:2});
+  const hoyTxt = new Date().toLocaleDateString('es-MX', {day:'numeric', month:'long', year:'numeric', timeZone:'America/Mexico_City'});
+  const tiendas = [...new Set(xs.map(x => x.suc))];
+  const tablas = tiendas.map(su => {
+    const fs = xs.filter(x => x.suc === su);
+    const sub = fs.reduce((a,x) => a + x.importe, 0);
+    return `<h3>${esc(LOCS[su] ? LOCS[su].n : su)}</h3>
+    <table><thead><tr><th>Producto</th><th class="r">Cantidad</th><th class="r">Precio</th><th class="r">Importe</th></tr></thead><tbody>
+    ${fs.map(x => x.fresa
+      ? `<tr><td>${esc(x.i.nombre)} · ${esc(fechaDia(x.fecha))}<small>${x.sinPrecioFresa ? 'Falta el precio de la fresa de ese día' : `Caja de 5 kg cobrada como ${FRESA_G2.kgCobro} kg a ${m2(x.precioKg)}/kg`}</small></td><td class="r">${esc(cajasTxt(x.cajas))}</td><td class="r">${x.sinPrecioFresa ? '—' : m2(x.precioCaja)}</td><td class="r">${m2(x.importe)}</td></tr>`
+      : `<tr><td>${esc(x.i.nombre)}${x.sinLista ? '<small>Fuera de lista, a costo</small>' : ''}</td><td class="r">${fmtCant(x.i, x.cant)} ${esc(x.i.unidad)}</td><td class="r">${m2(x.precio)}</td><td class="r">${m2(x.importe)}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td colspan="3">Subtotal ${esc(LOCS[su] ? LOCS[su].short : su)}</td><td class="r">${m2(sub)}</td></tr></tfoot></table>`;
+  }).join('');
+  let el = document.getElementById('edc');
+  if (!el){ el = document.createElement('div'); el.id = 'edc'; document.body.appendChild(el); }
+  el.innerHTML = `<div class="edc-bar"><button class="btn ghost" onclick="cerrarEdc()">✕ Cerrar</button><button class="btn" onclick="window.print()">🖨️ Imprimir / Guardar PDF</button></div>
+  <div class="edc-hoja">
+    <div class="edc-top"><img src="img/logo-vino.png" alt="Lady Fresa"><div><div class="edc-t">Estado de cuenta</div><div class="edc-s">${esc(etq)}</div></div></div>
+    <div class="edc-datos">
+      <div><span>Vende</span><b>GROVENTIA, S.A. de C.V.</b><em>CEDIS Lady Fresa</em></div>
+      <div><span>Compra</span><b>Groventia Group</b><em>${esc(tiendas.map(su => LOCS[su] ? LOCS[su].n : su).join(', '))}</em></div>
+      <div><span>Corte</span><b>${vg2Modo === 'sem' ? 'Semanal (lunes a domingo)' : 'Mensual'}</b><em>Emitido el ${esc(hoyTxt)}</em></div>
+    </div>
+    ${tablas}
+    <div class="edc-total"><img src="img/mascota-feliz.png" alt=""><div><span>Total a pagar</span><b>${m2(total)}</b><em>más IVA si aplica · pago semanal</em></div></div>
+    <p class="edc-pie">Cantidades según lo recibido y confirmado por la tienda. Cremas y crumbles al precio de lista vigente el día del envío; la fresa cortada va en cajas de 5 kg y cada caja se cobra como ${FRESA_G2.kgCobro} kg al precio por kilo de la fresa de ese día.</p>
+  </div>`;
+  document.body.classList.add('con-edc');
+  window.scrollTo(0,0);
+}
+function cerrarEdc(){ document.body.classList.remove('con-edc'); const el = document.getElementById('edc'); if (el) el.remove(); }
 /* Ajustes: lista de precios a Groventia Group */
 async function guardarPrecioG2(id, campo, val){
   const i = item(id); if (!i) return;
