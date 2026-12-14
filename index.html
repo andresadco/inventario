@@ -856,7 +856,7 @@ function envTxt(xs){   // "3 cajas Fresa cortada · 2 botes Crema especial"
     return `${v.toLocaleString('es-MX')} ${ii ? ii.unidad : ''} de ${(it ? it.etiqueta : (ii ? ii.nombre : '')).toLowerCase()}`;
   }).join(' · ');
 }
-function abrirAcc(a){ inicioAcc = a; formInv = (a === 'pro' || a === 'ent') ? a : null; window.scrollTo(0,0); render(); }
+function abrirAcc(a){ inicioAcc = a; formInv = (a === 'pro' || a === 'ent' || a === 'cor') ? a : null; if (a === 'cor'){ COR = null; corId = null; } window.scrollTo(0,0); render(); }
 function cerrarAcc(){ inicioAcc = null; formInv = null; window.scrollTo(0,0); render(); }
 
 function vInicio(){
@@ -868,7 +868,7 @@ function vInicio(){
   return (veCostos() && !homeOp) ? vInicioAndres() : vInicioOp();
 }
 function vInicioAccion(){
-  const tit = {desp:'Mandar a tiendas', pro:'Producir', ent:'Llegó mercancía'}[inicioAcc];
+  const tit = {desp:'Mandar a tiendas', pro:'Producir', ent:'Llegó mercancía', cor:'Corregir un error'}[inicioAcc];
   return `<button class="hback" onclick="cerrarAcc()">${hic('back',18)} Inicio</button>
     <h2 class="page" style="margin-top:4px">${tit}</h2>
     ${inicioAcc === 'desp' ? vDespacho() : formsInventario(null, true)}`;
@@ -889,6 +889,7 @@ function vInicioOp(){
     + hbig('bowl','Producir','Crema especial o sin azúcar',"abrirAcc('pro')", !desp)
     + hbig('box','Llegó mercancía','Registrar lo que entró al CEDIS',"abrirAcc('ent')")
     + envios + piden
+    + `<button class="hlink" onclick="abrirAcc('cor')">✏️&nbsp; Me equivoqué: corregir una entrada o salida</button>`
     + `<button class="hlink" onclick="irTab('inv')">${hic('list',18)}&nbsp; Ver todo el inventario</button>`
     + (veCostos() ? `<button class="hlink" onclick="homeOp=false;render()">${hic('back',18)}&nbsp; Volver a mi resumen</button>` : '');
 }
@@ -952,7 +953,9 @@ function formsInventario(fijo, sinBot){
     <button class="btn ${formInv==='sal'?'':'ghost'}" onclick="formInv = formInv==='sal' ? null : 'sal'; render()">📤 Salida</button>
     ${sinTra ? '' : `<button class="btn ${formInv==='tra'?'':'ghost'}" onclick="formInv = formInv==='tra' ? null : 'tra'; render()">🔄 Transferir</button>`}
     ${!fijo ? `<button class="btn ${formInv==='pro'?'':'ghost'}" onclick="formInv = formInv==='pro' ? null : 'pro'; render()">🥣 Producir</button>` : ''}
+    <button class="btn ${formInv==='cor'?'':'ghost'}" onclick="abrirCorregir(formInv!=='cor')">✏️ Corregir</button>
   </div>`;
+  if (formInv === 'cor') return botones + vCorregir(fijo);
   if (formInv === 'desp' && !fijo && despActivo()) return botones + vDespacho();
   if (formInv === 'ent') return botones + dl + `<div class="bloque"><div class="fbody">
     <label class="flbl">¿Qué llegó?</label>
@@ -1181,6 +1184,82 @@ async function exportarSolic(offset){
 }
 function copiar(txt){ navigator.clipboard?.writeText(txt).then(()=>toast('Copiado. Pégalo en WhatsApp.')).catch(()=>toast('No se pudo copiar.')); }
 
+/* ===== Corregir entradas y salidas ya registradas (últimos 7 días) =====
+   La corrección NO borra nada: agrega un movimiento del mismo tipo por la diferencia, con la nota
+   "· Corrección #id". Así el inventario, el "Recibido del mes" y el historial quedan con el número real. */
+let COR = null, corCargando = false, corId = null;
+const COR_DIAS = 7;
+const COR_BASE = /^(Entrada de mercancía|Compra del mes|Salida:)/i;
+const COR_REF = / · Corrección #(\d+)/;
+function abrirCorregir(abrir){ formInv = abrir ? 'cor' : null; COR = null; corId = null; render(); }
+async function cargarCorregibles(fijo){
+  if (corCargando) return;
+  corCargando = true;
+  const desde = new Date(Date.now() - COR_DIAS * 864e5).toISOString();
+  let qy = db.from('lfi_movimientos').select('id,created_at,sucursal,insumo_id,delta,tipo,nota,por')
+    .in('tipo', ['entrada','salida']).gte('created_at', desde).order('created_at', {ascending:false}).limit(2000);
+  if (fijo) qy = qy.eq('sucursal', fijo);
+  const { data, error } = await qy;
+  corCargando = false;
+  if (error){ COR = []; toast('No se pudieron leer los movimientos.'); render(); return; }
+  const movs = (data || []).filter(m => COR_BASE.test(m.nota || ''));
+  const ajuste = {};   // id original -> suma de correcciones
+  movs.forEach(m => { const r = COR_REF.exec(m.nota); if (r) ajuste[r[1]] = (ajuste[r[1]] || 0) + Number(m.delta); });
+  COR = movs.filter(m => !COR_REF.test(m.nota) && item(m.insumo_id) && !esMulti(item(m.insumo_id)))
+    .map(m => ({...m, neto: Math.round((Number(m.delta) + (ajuste[m.id] || 0)) * 1000) / 1000, corregido: m.id in ajuste}));
+  render();
+}
+function vCorregir(fijo){
+  if (COR === null){
+    if (!corCargando) setTimeout(() => cargarCorregibles(fijo), 0);
+    return `<div class="bloque"><div class="empty" style="padding:18px">Leyendo lo registrado…</div></div>`;
+  }
+  const filas = COR.map(m => {
+    const i = item(m.insumo_id), ent = m.tipo === 'entrada', cant = Math.abs(m.neto);
+    const cuando = new Date(m.created_at).toLocaleString('es-MX', {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+    const motivo = ent ? '' : ' · ' + (m.nota || '').replace(/^Salida:\s*/i, '');
+    if (corId === m.id) return `<div class="linea" style="flex-wrap:wrap">
+        <div class="lx"><div class="nm">${esc(i.nombre)}</div>
+          <div class="mt">${ent ? 'Entrada' : 'Salida'} de ${fmtCant(i,cant)} ${esc(i.unidad)} · ${esc(LOCS[m.sucursal] ? LOCS[m.sucursal].short : m.sucursal)} · ${esc(cuando)}</div></div>
+        <div style="flex-basis:100%;padding-top:10px">
+          <label class="flbl">¿Cuánto ${ent ? 'entró' : 'salió'} en realidad? (${esc(i.unidad)})</label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input type="number" inputmode="decimal" id="cor-cant" class="cant" value="${cant}" style="flex:1;width:auto">
+            <button class="btn" onclick="guardarCorreccion(${m.id})">✓ Guardar</button>
+            <button class="btn ghost" onclick="corId=null;render()">Cancelar</button>
+          </div>
+          <div class="mt" style="margin-top:8px">Si no ${ent ? 'entró' : 'salió'} nada (se capturó por error o dos veces), pon 0.</div>
+        </div></div>`;
+    return `<div class="linea"${cant === 0 ? ' style="opacity:.55"' : ''}>
+        <div class="lx"><div class="nm">${esc(i.nombre)}</div>
+          <div class="mt">${ent ? '📥 Entrada' : '📤 Salida'} · ${esc(LOCS[m.sucursal] ? LOCS[m.sucursal].short : m.sucursal)} · ${esc(cuando)} · ${esc(m.por || '')}${esc(motivo)}${m.corregido ? (cant === 0 ? ' · anulado' : ' · ya corregido') : ''}</div></div>
+        <span class="tot">${fmtCant(i,cant)} <span class="u">${esc(i.unidad)}</span></span>
+        <button class="btn ghost" style="padding:9px 12px" onclick="corId=${m.id};render()">Corregir</button>
+      </div>`;
+  }).join('');
+  return `<div class="bloque">
+    <div class="mt" style="font-size:12.5px;color:var(--muted);padding:14px 14px 4px;line-height:1.5">Entradas y salidas de los últimos ${COR_DIAS} días. Toca <b>Corregir</b> en la que esté mal y pon la cantidad real: el inventario se ajusta solo.</div>
+    ${filas || `<div class="empty" style="padding:18px">No hay entradas ni salidas en los últimos ${COR_DIAS} días.</div>`}
+  </div>`;
+}
+async function guardarCorreccion(id){
+  const m = (COR || []).find(x => x.id === id); if (!m) return;
+  const i = item(m.insumo_id); if (!i) return;
+  const crudo = document.getElementById('cor-cant')?.value;
+  if (crudo === '' || crudo == null || isNaN(Number(crudo)) || Number(crudo) < 0){ toast('Pon la cantidad real (0 si no fue nada).'); return; }
+  const real = limpia(i, crudo), antes = Math.abs(m.neto);
+  if (real === antes){ toast('Es la misma cantidad, no hay nada que corregir.'); return; }
+  const signo = m.tipo === 'salida' ? -1 : 1;
+  const delta = Math.round((signo * real - m.neto) * 1000) / 1000;
+  const base = (m.nota || '').split(' · ')[0];
+  const { error } = await db.rpc('lfi_mover', {p_suc:m.sucursal, p_insumo:m.insumo_id, p_delta:delta, p_tipo:m.tipo,
+    p_nota:`${base} · Corrección #${m.id} (decía ${fmtCant(i,antes)}, eran ${fmtCant(i,real)})`, p_por:quien()});
+  if (error){ toast('No se pudo corregir.'); return; }
+  corId = null; COR = null; RECIB = null;
+  toast(`✓ Corregido: ${i.nombre} ${fmtCant(i,antes)} → ${fmtCant(i,real)} ${i.unidad}`);
+  await cargar(); render();
+}
+
 /* ===== Recibido del mes (entradas reales de mercancía) ===== */
 /* Solo cuenta lo que ENTRA de fuera: compras/entradas de proveedor y producción propia.
    Los traspasos entre bodega y tiendas NO cuentan (esa mercancía ya se había recibido antes). */
@@ -1247,7 +1326,7 @@ function vRecibido(){
 
   const cuerpo = gs.map(x => {
     const det = x.movs.map(m =>
-      `${fechaCorta(m.created_at)} ${fmtCant(x.i, Number(m.delta))}${m.sucursal !== 'centro' ? ' → ' + (LOCS[m.sucursal] ? LOCS[m.sucursal].mini : m.sucursal) : ''}`
+      `${fechaCorta(m.created_at)} ${COR_REF.test(m.nota || '') ? 'corrección ' + (Number(m.delta) > 0 ? '+' : '') : ''}${fmtCant(x.i, Number(m.delta))}${m.sucursal !== 'centro' ? ' → ' + (LOCS[m.sucursal] ? LOCS[m.sucursal].mini : m.sucursal) : ''}`
     ).join(' · ');
     return `<div class="linea">
       <div class="lx"><div class="nm">${esc(x.i.nombre)}${x.prod ? ' 🥣' : ''}</div>
